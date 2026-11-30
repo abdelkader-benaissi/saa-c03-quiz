@@ -199,7 +199,7 @@ html[data-theme="dark"] .revlabel{color:#34d399}
       </div>
       <div class="navrow">
         <button class="btn secondary" id="finishBtn" onclick="finish()">Finish part &amp; see results</button>
-        <button class="btn secondary" onclick="quitToHome()">Quit to parts list</button>
+        <button class="btn secondary" id="quitBtn" onclick="quitBtnAction()">Quit to parts list</button>
         <button class="btn secondary" id="resetBtn" onclick="resetPart()">Reset part</button>
       </div>
       <div class="jump">Jump to question <input type="number" id="jumpInput" min="1"> <button class="btn secondary small" onclick="jumpTo()">Go</button></div>
@@ -449,6 +449,7 @@ function startWrong(i, positions, scope='', push=true){
   document.getElementById('quiz').classList.remove('hidden');
   document.getElementById('finishBtn').textContent='Finish retest & see results';
   document.getElementById('resetBtn').textContent='Reset retest';
+  document.getElementById('quitBtn').textContent='Reset this question';
   buildPalette(); render();
 }
 function retestFromResults(){ startWrong(partIdx, lastWrongSrc, mode==='wrong' ? retestScope : ''); }
@@ -503,6 +504,7 @@ function startPart(i,push=true){
   document.getElementById('quiz').classList.remove('hidden');
   document.getElementById('finishBtn').textContent='Finish part & see results';
   document.getElementById('resetBtn').textContent='Reset part';
+  document.getElementById('quitBtn').textContent='Quit to parts list';
   buildPalette(); render();
 }
 function showHome(){
@@ -513,6 +515,12 @@ function showHome(){
   buildHome();
   syncPull(false);
   window.scrollTo({top:0});
+}
+function quitBtnAction(){ if(mode==='wrong') resetCurrentQuestion(); else quitToHome(); }
+function resetCurrentQuestion(){
+  const qi=order[idx];
+  delete answers[qi]; delete checked[qi];
+  buildPalette(); render();
 }
 function quitToHome(){
   if(history.state && history.state.view==='quiz'){ history.back(); }
