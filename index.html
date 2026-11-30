@@ -63,6 +63,8 @@ main{margin:0 auto;padding:20px 14px 64px}
 .partcard .pmeta{font-size:12.5px;color:var(--muted);font-weight:500;line-height:1.5}
 .partcard .pprog{font-size:12.5px;font-weight:700;color:var(--orange-d);margin-top:6px;min-height:16px}
 .partcard .pwrong{font-size:13px;font-weight:700;color:var(--red);margin-top:4px;cursor:pointer;text-decoration:underline}
+.partcard .pdomline{font-size:12.5px;color:var(--muted);margin-top:4px}
+.partcard .pdomline span{color:var(--red);font-weight:700;cursor:pointer;text-decoration:underline}
 .progresswrap{background:var(--line);border-radius:99px;height:9px;overflow:hidden;margin:10px 0 6px}
 .progressbar{background:linear-gradient(90deg,var(--orange),#34D399);height:100%;width:0%;transition:width .35s ease;border-radius:99px}
 .meta{display:flex;justify-content:space-between;font-size:13.5px;color:var(--muted);margin-bottom:4px;flex-wrap:wrap;gap:6px;font-weight:600}
@@ -223,6 +225,7 @@ html[data-theme="dark"] .revlabel{color:#34d399}
       <button class="btn" style="text-align:center" onclick="quitToHome()">Back to parts list</button>
       <button class="btn secondary" onclick="toggleReview()">Review wrong answers</button>
       <button class="btn secondary" id="retestBtn" onclick="retestFromResults()" style="display:none"></button>
+      <div id="retestDomains" style="margin-top:6px"></div>
     </div>
     <div class="card hidden" id="reviewCard"><h3 style="margin-top:0">Review</h3><div id="reviewList"></div></div>
   </section>
@@ -243,7 +246,8 @@ const DOMAINS=['Secure','Resilient','High-Performing','Cost'];
 const DOMCOLORS={'Secure':'#7d3c98','Resilient':'#1a7f4b','High-Performing':'#146eb4','Cost':'#b7791f'};
 const LSKEY='saaQuizV3';
 let part=null, partIdx=0, order=[], idx=0, answers={}, checked={};
-let mode='part', srcPos=[], lastWrongSrc=[];
+let mode='part', srcPos=[], lastWrongSrc=[], retestScope='';
+function wkey(i, scope){ return 'w'+i+((scope||'') ? ':'+scope : ''); }
 
 function loadStore(){ try{ return JSON.parse(localStorage.getItem(LSKEY))||{} }catch(e){ return {} } }
 function saveStore(s){ try{ localStorage.setItem(LSKEY, JSON.stringify(s)); noteLocalChange(); }catch(e){} }
@@ -426,22 +430,22 @@ function sessionInit(){
 
 function saveProgress(){
   const s=loadStore();
-  if(mode==='wrong'){ s['w'+partIdx]={answers:answers, checked:checked, idx:idx, src:srcPos}; }
+  if(mode==='wrong'){ s[wkey(partIdx, retestScope)]={answers:answers, checked:checked, idx:idx, src:srcPos}; }
   else{ s[partIdx]={answers:answers, checked:checked, idx:idx}; }
   saveStore(s);
 }
-function wrongPositions(i){
+function wrongPositions(i, domain){
   const sv=loadStore()[i]; if(!sv || !sv.answers) return [];
   const out=[];
-  PARTS[i].forEach((q,j)=>{ const sel=sv.answers[j]||[]; if(sel.length && !sameSet(sel,q.correct)) out.push(j); });
+  PARTS[i].forEach((q,j)=>{ if(domain && q.domain!==domain) return; const sel=sv.answers[j]||[]; if(sel.length && !sameSet(sel,q.correct)) out.push(j); });
   return out;
 }
-function startWrong(i, positions, push=true){
+function startWrong(i, positions, scope='', push=true){
   if(!positions || !positions.length) return;
-  mode='wrong'; partIdx=i; srcPos=positions.slice();
+  mode='wrong'; retestScope=scope||''; partIdx=i; srcPos=positions.slice();
   part=srcPos.map(p=>PARTS[i][p]); order=part.map((_,j)=>j); idx=0; answers={}; checked={};
-  if(push) history.pushState({view:'quiz',part:i,wrong:true},'');
-  const sv=loadStore()['w'+i];
+  if(push) history.pushState({view:'quiz',part:i,wrong:true,scope:retestScope},'');
+  const sv=loadStore()[wkey(i, retestScope)];
   if(sv && sv.src && sv.src.length===srcPos.length && sv.src.every((v,j)=>v===srcPos[j])){ answers=sv.answers||{}; checked=sv.checked||{}; idx=Math.min(sv.idx||0, order.length-1); }
   document.getElementById('home').classList.add('hidden');
   document.getElementById('results').classList.add('hidden');
@@ -450,7 +454,7 @@ function startWrong(i, positions, push=true){
   document.getElementById('resetBtn').textContent='Reset retest';
   buildPalette(); render();
 }
-function retestFromResults(){ startWrong(partIdx, lastWrongSrc); }
+function retestFromResults(){ startWrong(partIdx, lastWrongSrc, mode==='wrong' ? retestScope : ''); }
 function breakdown(items){
   const c={}; DOMAINS.forEach(d=>c[d]=0);
   items.forEach(q=>{ if(c[q.domain]!==undefined) c[q.domain]++ });
@@ -486,13 +490,26 @@ function buildHome(){
       wr.textContent='✗ '+wp.length+' wrong — '+(started ? 'retest in progress, tap to continue' : 'tap to retest them');
       wr.onclick=(e)=>{ e.stopPropagation(); startWrong(i, wp); };
       b.appendChild(wr);
+      const dl=document.createElement('div'); dl.className='pdomline';
+      dl.appendChild(document.createTextNode('Retest one domain: '));
+      let firstDom=true;
+      DOMAINS.forEach(d=>{
+        const dp=wrongPositions(i, d);
+        if(!dp.length) return;
+        if(!firstDom) dl.appendChild(document.createTextNode(' · '));
+        firstDom=false;
+        const sp=document.createElement('span'); sp.textContent=d+' ('+dp.length+')';
+        sp.onclick=(e)=>{ e.stopPropagation(); startWrong(i, dp, d); };
+        dl.appendChild(sp);
+      });
+      b.appendChild(dl);
     }
     b.onclick=()=>startPart(i);
     grid.appendChild(b);
   });
 }
 function startPart(i,push=true){
-  mode='part'; srcPos=[];
+  mode='part'; srcPos=[]; retestScope='';
   partIdx=i; part=PARTS[i]; order=part.map((_,j)=>j); idx=0; answers={}; checked={};
   if(push) history.pushState({view:'quiz',part:i},'');
   const sv=loadStore()[i];
@@ -521,15 +538,16 @@ window.addEventListener('popstate', function(e){
   const s=e.state;
   if(!s || s.view==='home'){ showHome(); }
   else if(s.view==='quiz'){
-    if(part && partIdx===s.part && !!s.wrong===(mode==='wrong')){
+    if(part && partIdx===s.part && !!s.wrong===(mode==='wrong') && (s.scope||'')===retestScope){
       document.getElementById('home').classList.add('hidden');
       document.getElementById('results').classList.add('hidden');
       document.getElementById('quiz').classList.remove('hidden');
       render();
     } else if(s.wrong){
-      const svw=loadStore()['w'+s.part];
-      const pos=(svw && svw.src && svw.src.length)? svw.src : wrongPositions(s.part);
-      if(pos.length) startWrong(s.part, pos, false); else startPart(s.part,false);
+      const scp=s.scope||'';
+      const svw=loadStore()[wkey(s.part, scp)];
+      const pos=(svw && svw.src && svw.src.length)? svw.src : wrongPositions(s.part, scp||undefined);
+      if(pos.length) startWrong(s.part, pos, scp, false); else startPart(s.part,false);
     } else startPart(s.part,false);
   }
 });
@@ -546,13 +564,13 @@ function confirmModal(){ const cb=modalCb; closeModal(); if(cb) cb(); }
 function resetPart(){
   if(mode==='wrong'){
     askConfirm('Reset retest?','This clears your retest answers for Part '+(partIdx+1)+'. The part itself stays untouched.','Reset', function(){
-      const s=loadStore(); delete s['w'+partIdx]; saveStore(s);
+      const s=loadStore(); delete s[wkey(partIdx, retestScope)]; saveStore(s);
       answers={}; checked={}; idx=0; buildPalette(); render();
     });
     return;
   }
   askConfirm('Reset Part '+(partIdx+1)+'?','This clears all your answers for this part. Your other parts stay untouched.','Reset', function(){
-    const s=loadStore(); delete s[partIdx]; delete s['w'+partIdx]; saveStore(s);
+    const s=loadStore(); delete s[partIdx]; Object.keys(s).forEach(k=>{ if(k===wkey(partIdx,'') || k.indexOf(wkey(partIdx,'')+':')===0) delete s[k]; }); saveStore(s);
     answers={}; checked={}; idx=0; buildPalette(); render();
   });
 }
@@ -592,7 +610,7 @@ function refreshPalette(){
 }
 function render(){
   const q=cur();
-  document.getElementById('qcounter').textContent = (mode==='wrong' ? 'Part '+(partIdx+1)+' · Wrong answers · Question '+(idx+1)+' of '+order.length : 'Part '+(partIdx+1)+' · Question '+(idx+1)+' of '+order.length);
+  document.getElementById('qcounter').textContent = (mode==='wrong' ? 'Part '+(partIdx+1)+' · '+(retestScope ? retestScope+' wrong answers' : 'Wrong answers')+' · Question '+(idx+1)+' of '+order.length : 'Part '+(partIdx+1)+' · Question '+(idx+1)+' of '+order.length);
   const doneCount=Object.keys(checked).length, corrCount=Object.values(checked).filter(Boolean).length;
   document.getElementById('scoreLine').textContent = 'Checked: '+doneCount+' · Correct: '+corrCount;
   const pctDone=((idx+1)/order.length*100)+'%';
@@ -664,7 +682,7 @@ function finish(){
   document.getElementById('quiz').classList.add('hidden');
   document.getElementById('results').classList.remove('hidden');
   document.getElementById('topprogress').style.width='0%';
-  document.getElementById('resTitle').textContent=(mode==='wrong' ? 'Part '+(partIdx+1)+' — Wrong-answers retest · Results' : 'Part '+(partIdx+1)+' — Results');
+  document.getElementById('resTitle').textContent=(mode==='wrong' ? 'Part '+(partIdx+1)+' — '+(retestScope ? retestScope+' ' : '')+'Wrong-answers retest · Results' : 'Part '+(partIdx+1)+' — Results');
   const sc=document.getElementById('resScore');
   sc.textContent=answered? pct+'%' : '—';
   sc.className='scorebig'+(answered ? (pct>=72 ? ' pass' : ' fail') : '');
@@ -677,6 +695,16 @@ function finish(){
   const rb=document.getElementById('retestBtn');
   if(lastWrongSrc.length){ rb.style.display=''; rb.textContent=(mode==='wrong' ? 'Retest the '+lastWrongSrc.length+' still wrong' : 'Retest the '+lastWrongSrc.length+' wrong answers'); }
   else{ rb.style.display='none'; }
+  const rd=document.getElementById('retestDomains'); rd.innerHTML='';
+  const byDom={};
+  wrong.forEach(qi=>{ const d=part[qi].domain; const op=(mode==='wrong' ? srcPos[qi] : qi); (byDom[d]=byDom[d]||[]).push(op); });
+  Object.keys(byDom).forEach(d=>{
+    if(mode==='wrong' && retestScope===d) return;
+    const bb=document.createElement('button'); bb.className='btn secondary'; bb.style.margin='4px';
+    bb.textContent='Retest '+d+' wrong ('+byDom[d].length+')';
+    bb.onclick=()=>startWrong(partIdx, byDom[d], d);
+    rd.appendChild(bb);
+  });
   const rl=document.getElementById('reviewList'); rl.innerHTML='';
   if(answered===0){ rl.innerHTML='<p>You have not answered any question in this part yet.</p>'; }
   else if(!wrong.length){ rl.innerHTML='<p>Nothing wrong — every question you answered is correct. 🎉</p>'; }
